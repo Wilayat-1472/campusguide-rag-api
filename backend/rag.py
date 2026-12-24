@@ -65,10 +65,13 @@ class RAGStore:
         arr = np.array(vectors, dtype=np.float32)
         return arr / np.linalg.norm(arr, axis=1, keepdims=True)
 
-    def _pick_available_chat_model(self) -> str | None:
-        """Pick an available Gemini Flash chat model if the configured model returns 404."""
-        skip_terms = ("embedding", "imagen", "veo", "tts", "audio", "image", "robotics", "computer-use", "live")
-        candidates = []
+    def _candidate_chat_models(self) -> list[str]:
+        """Return candidate Gemini models ordered to prefer standard free-tier Flash models."""
+        skip_terms = (
+            "embedding", "imagen", "veo", "tts", "audio", "image",
+            "robotics", "computer-use", "live", "omni", "deep-research",
+        )
+        scored = []
         for m in self.client.models.list():
             actions = m.supported_actions or []
             if "generateContent" not in actions:
@@ -77,28 +80,38 @@ class RAGStore:
             low = name.lower()
             if not low.startswith("gemini-") or any(t in low for t in skip_terms):
                 continue
+            has_digit_ver = len(low) > 7 and low[7].isdigit()
             is_flash = "flash" in low
-            is_stable = not any(t in low for t in ("exp", "preview", "alpha", "beta"))
             is_lite = "lite" in low
-            candidates.append((is_flash, is_stable, not is_lite, name))
-        if not candidates:
-            return None
-        candidates.sort(reverse=True)
-        return candidates[0][3]
+            is_stable = not any(t in low for t in ("exp", "preview", "alpha", "beta"))
+            scored.append((has_digit_ver, is_flash, is_stable, is_lite, name))
+        scored.sort(reverse=True)
+        return [item[4] for item in scored]
 
     def generate(self, prompt: str) -> str:
-        try:
-            response = self.client.models.generate_content(model=self.chat_model, contents=prompt)
-            return (response.text or "").strip()
-        except Exception as err:
-            if "404" not in str(err) and "NOT_FOUND" not in str(err):
-                raise
-            fallback = self._pick_available_chat_model()
-            if not fallback or fallback == self.chat_model:
-                raise
-            self.chat_model = fallback
-            response = self.client.models.generate_content(model=self.chat_model, contents=prompt)
-            return (response.text or "").strip()
+        tried: set[str] = set()
+        candidates = [self.chat_model]
+        last_err: Exception | None = None
+        for idx in range(2):
+            for model_name in candidates:
+                if model_name in tried:
+                    continue
+                tried.add(model_name)
+                try:
+                    response = self.client.models.generate_content(model=model_name, contents=prompt)
+                    self.chat_model = model_name
+                    return (response.text or "").strip()
+                except Exception as err:
+                    last_err = err
+                    msg = str(err)
+                    if any(k in msg for k in ("404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED")):
+                        continue
+                    raise
+            if idx == 0:
+                candidates = self._candidate_chat_models()
+        if last_err is not None:
+            raise last_err
+        raise RuntimeError("No compatible Gemini chat model found.")
 
     # ---------- managing documents ----------
     def add_document(self, title: str, text: str) -> int:
