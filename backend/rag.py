@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 EMBED_MODEL = os.getenv("EMBED_MODEL", "gemini-embedding-001")
-CHAT_MODEL = os.getenv("CHAT_MODEL", "gemini-flash-latest")
+CHAT_MODEL = os.getenv("CHAT_MODEL", "gemini-2.5-flash")
 
 PROMPT_TEMPLATE = """You are CampusGuide, a helpful university admissions and campus policy assistant for Margalla Institute of Technology (MIT-ISB).
 Answer the question using ONLY the context below.
@@ -43,6 +43,7 @@ class RAGStore:
         self.chunks: list[dict] = []          # each item: {"title": ..., "text": ...}
         self.vectors: np.ndarray | None = None  # one row per chunk
         self._client = None
+        self.chat_model = CHAT_MODEL
 
     # ---------- talking to Gemini ----------
     @property
@@ -64,9 +65,40 @@ class RAGStore:
         arr = np.array(vectors, dtype=np.float32)
         return arr / np.linalg.norm(arr, axis=1, keepdims=True)
 
+    def _pick_available_chat_model(self) -> str | None:
+        """Pick an available Gemini Flash chat model if the configured model returns 404."""
+        skip_terms = ("embedding", "imagen", "veo", "tts", "audio", "image", "robotics", "computer-use", "live")
+        candidates = []
+        for m in self.client.models.list():
+            actions = m.supported_actions or []
+            if "generateContent" not in actions:
+                continue
+            name = (m.name or "").removeprefix("models/")
+            low = name.lower()
+            if not low.startswith("gemini-") or any(t in low for t in skip_terms):
+                continue
+            is_flash = "flash" in low
+            is_stable = not any(t in low for t in ("exp", "preview", "alpha", "beta"))
+            is_lite = "lite" in low
+            candidates.append((is_flash, is_stable, not is_lite, name))
+        if not candidates:
+            return None
+        candidates.sort(reverse=True)
+        return candidates[0][3]
+
     def generate(self, prompt: str) -> str:
-        response = self.client.models.generate_content(model=CHAT_MODEL, contents=prompt)
-        return (response.text or "").strip()
+        try:
+            response = self.client.models.generate_content(model=self.chat_model, contents=prompt)
+            return (response.text or "").strip()
+        except Exception as err:
+            if "404" not in str(err) and "NOT_FOUND" not in str(err):
+                raise
+            fallback = self._pick_available_chat_model()
+            if not fallback or fallback == self.chat_model:
+                raise
+            self.chat_model = fallback
+            response = self.client.models.generate_content(model=self.chat_model, contents=prompt)
+            return (response.text or "").strip()
 
     # ---------- managing documents ----------
     def add_document(self, title: str, text: str) -> int:
