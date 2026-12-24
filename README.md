@@ -4,6 +4,7 @@ A full-stack Retrieval-Augmented Generation (RAG) web application built during t
 
 - **Live Frontend:** https://campusguide-rag-api-frontend.vercel.app
 - **Live API Docs:** https://campusguide-rag-api-production.up.railway.app/docs
+- **LinkedIn Post:** https://www.linkedin.com/feed/update/urn:li:activity:7541967046042054656/
 
 ## Tech Stack
 
