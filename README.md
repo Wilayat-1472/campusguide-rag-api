@@ -3,7 +3,7 @@
 A full-stack Retrieval-Augmented Generation (RAG) web application built during the **PSEB AI Engineering Bootcamp**. Users can ask natural-language questions about Margalla Institute of Technology (MIT-ISB) admissions, merit scholarships, tuition fees, exam rules, library hours, and hostel policies—or upload their own `.txt`, `.md`, or `.pdf` documents—and receive grounded answers with source citations and cosine-similarity scores.
 
 - **Live Frontend:** _(will be added after Vercel/Netlify deployment)_
-- **Live API Docs:** _(will be added after Railway deployment)_
+- **Live API Docs:** https://campusguide-rag-api-production.up.railway.app/docs
 
 ## Tech Stack
 
